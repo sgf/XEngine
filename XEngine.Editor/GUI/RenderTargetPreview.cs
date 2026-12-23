@@ -8,12 +8,13 @@ namespace XEngine.Editor.GUI;
 internal static class RenderTargetPreview
 {
     // Both the Paper brush and thumbnail readback consume the camera target in row order.
-    // Imported textures have their own orientation and do not use this path.
+    // Metal's Y-reflected camera projection leaves offscreen targets bottom-first.
+    // Imported textures and direct drawable presentation do not use this path.
     internal static bool RequiresYFlip => IsBottomFirst(Graphics.Device?.Backend);
     // D3D11 readback uses the same top-row-first staging copy as D3D12, so the Game
     // view / thumbnail preview needs the same Paper-space Y flip.
     private static bool IsBottomFirst(GraphicsBackend? backend) =>
-        backend is GraphicsBackend.Direct3D12 or GraphicsBackend.Direct3D11 or GraphicsBackend.OpenGL;
+        backend is GraphicsBackend.Direct3D12 or GraphicsBackend.Direct3D11 or GraphicsBackend.OpenGL or GraphicsBackend.Metal;;
 
     internal static Transform2D Transform(float x, float y, float width, float height) =>
         Transform(x, y, width, height, Graphics.Device?.Backend ?? GraphicsBackend.OpenGL);
