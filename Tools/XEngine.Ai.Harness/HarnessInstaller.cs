@@ -210,7 +210,7 @@ public static class HarnessInstaller
             [
                 Path.Combine(layout.EngineRoot, OperatingSystem.IsWindows() ? "XEngine.Editor.exe" : "XEngine.Editor"),
                 // Dev repo build output, when seeding from a source checkout.
-                Path.Combine(layout.EngineRoot, "Build", "Editor", "Debug", "net10.0",
+                Path.Combine(layout.EngineRoot, "Build", "Editor", "Debug", "net11.0",
                     OperatingSystem.IsWindows() ? "XEngine.Editor.exe" : "XEngine.Editor"),
             ];
         return candidates.FirstOrDefault(File.Exists);

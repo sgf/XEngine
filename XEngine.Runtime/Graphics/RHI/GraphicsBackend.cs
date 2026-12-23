@@ -39,4 +39,10 @@ public enum GraphicsBackend
     /// keeps <c>#version 300 es</c>.
     /// </summary>
     WebGL2 = 7,
+
+    /// <summary>
+    /// Direct3D 11 (Shader Model 5.0 / DXBC). Low-end Windows compatibility backend built on
+    /// Vortice.Win32. Never chosen by <see cref="Auto"/> — select explicitly with <c>--graphics=d3d11</c>.
+    /// </summary>
+    Direct3D11 = 8,
 }

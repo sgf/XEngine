@@ -31,6 +31,12 @@ public class DesktopBuildProfile : PlatformBuildProfile
         : OperatingSystem.IsLinux() ? BuildTarget.Linux
         : BuildTarget.Windows;
     public bool SelfContained = false;
+    /// <summary>
+    /// Compile the player ahead-of-time with NativeAOT (<c>PublishAot=true</c>).
+    /// Independent of <see cref="SelfContained"/>: NativeAOT always produces a native
+    /// self-contained executable, whereas SelfContained alone only bundles the CoreCLR runtime.
+    /// </summary>
+    public bool NativeAot = false;
     public bool PublishTrimmed = false;
     public int WindowWidth = 1280;
     public int WindowHeight = 720;
@@ -46,12 +52,22 @@ public class DesktopBuildProfile : PlatformBuildProfile
         X64 = 1,
     }
 
+    /// <summary>Windows CPU architecture (win-x64 / win-x86).</summary>
+    public WindowsArchitecture WindowsArch = WindowsArchitecture.X64;
+
+    public enum WindowsArchitecture
+    {
+        X64 = 0,
+        X86 = 1,
+    }
+
     public string RuntimeIdentifier
     {
         get => Platform switch
         {
             BuildTarget.Linux => "linux-x64",
             BuildTarget.MacOS => MacOSArch == MacOSArchitecture.X64 ? "osx-x64" : "osx-arm64",
+            BuildTarget.Windows => WindowsArch == WindowsArchitecture.X86 ? "win-x86" : "win-x64",
             _ => "win-x64",
         };
     }
@@ -84,8 +100,21 @@ public class DesktopBuildProfile : PlatformBuildProfile
                     v => { MacOSArch = v; Persist(); }).Show(), separator: false);
         }
 
+        if (Platform == BuildTarget.Windows)
+        {
+            EditorGUI.SettingsRow(paper, "bld_win_arch", XEngine.Rosetta.Loc.Get("build.architecture"), () =>
+                Origami.Dropdown(paper, "bld_win_arch_v", WindowsArch,
+                    v => { WindowsArch = v; Persist(); },
+                    [WindowsArchitecture.X64, WindowsArchitecture.X86])
+                    .Display(v => v == WindowsArchitecture.X64 ? "win-x64" : "win-x86")
+                    .Show(), separator: false);
+        }
+
         EditorGUI.SettingsToggle(paper, "bld_selfcontained", XEngine.Rosetta.Loc.Get("build.self_contained"), SelfContained,
             v => { SelfContained = v; Persist(); }, separator: false);
+
+        EditorGUI.SettingsToggle(paper, "bld_aot", XEngine.Rosetta.Loc.Get("build.aot"), NativeAot,
+            v => { NativeAot = v; Persist(); }, separator: false);
 
         EditorGUI.SettingsToggle(paper, "bld_trimmed", XEngine.Rosetta.Loc.Get("build.publish_trimmed"), PublishTrimmed,
             v => { PublishTrimmed = v; Persist(); }, separator: false);
@@ -121,7 +150,9 @@ public class DesktopBuildProfile : PlatformBuildProfile
             : OperatingSystem.IsLinux() ? BuildTarget.Linux
             : BuildTarget.Windows;
         MacOSArch = MacOSArchitecture.Arm64;
+        WindowsArch = WindowsArchitecture.X64;
         SelfContained = false;
+        NativeAot = false;
         PublishTrimmed = false;
         WindowWidth = 1280;
         WindowHeight = 720;

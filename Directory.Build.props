@@ -38,6 +38,7 @@
     <!-- Default: enable XEngine performance analyzers for engine code. -->
     <XEngineEnableAnalyzers Condition="'$(XEngineEnableAnalyzers)' == ''">true</XEngineEnableAnalyzers>
 
+
     <!-- Analyzer / test / tool projects must not analyze themselves. -->
     <XEngineEnableAnalyzers Condition="$(MSBuildProjectDirectory.Contains('Tools\XEngine.Analyzers')) OR $(MSBuildProjectDirectory.Contains('Tools/XEngine.Analyzers'))">false</XEngineEnableAnalyzers>
     <XEngineEnableAnalyzers Condition="$(MSBuildProjectName.EndsWith('.Test')) OR $(MSBuildProjectName.EndsWith('.Tests'))">false</XEngineEnableAnalyzers>
@@ -66,6 +67,9 @@
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <RetainVMGarbageCollection>true</RetainVMGarbageCollection>
   </PropertyGroup>
+
+  <!-- Editable Windows NativeAOT CRT / WinAPI compatibility package versions. -->
+  <Import Project="$(RepoRoot)NativeAotDependencies.props" />
 
   <!--
     XEngine.Analyzers (PR0001-PR0011).

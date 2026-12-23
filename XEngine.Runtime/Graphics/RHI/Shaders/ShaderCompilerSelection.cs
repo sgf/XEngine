@@ -16,6 +16,8 @@ public enum ShaderCompilerKind
     Glsl = 1,
     Dxc = 2,
     Slang = 3,
+    /// <summary>FXC / d3dcompiler_47: HLSL → DXBC SM5.0 for Direct3D 11.</summary>
+    Fxc = 4,
 }
 
 public readonly record struct ShaderCompilerTelemetry(

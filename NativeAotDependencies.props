@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    Windows NativeAOT CRT / WinAPI compatibility package versions.
+    Edit these two lines to upgrade VC-LTL or YY-Thunks without touching C# code.
+    Consumed by DesktopBuildPipeline.GeneratePlayerCsproj via MSBuild Import.
+  -->
+  <PropertyGroup>
+    <VCLTLVersion Condition="'$(VCLTLVersion)' == ''">5.3.1</VCLTLVersion>
+    <YYThunksVersion Condition="'$(YYThunksVersion)' == ''">1.2.4-Beta.4</YYThunksVersion>
+  </PropertyGroup>
+</Project>

@@ -96,6 +96,12 @@ public static class GraphicsBackendSelection
             case "directx12":
                 backend = GraphicsBackend.Direct3D12;
                 return true;
+            case "d3d11":
+            case "dx11":
+            case "direct3d11":
+            case "directx11":
+                backend = GraphicsBackend.Direct3D11;
+                return true;
             case "webgpu":
             case "wgpu":
                 backend = GraphicsBackend.WebGPU;

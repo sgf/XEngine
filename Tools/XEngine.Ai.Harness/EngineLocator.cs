@@ -24,7 +24,7 @@ public sealed record CliInvocation(string Command, string[] BaseArgs)
 /// Locates the engine installation relative to a starting directory, in either layout:
 /// <list type="bullet">
 /// <item>Engine-repo (dev): up-walk finds <c>XEngine.sln</c> + <c>Tools/</c>; skills live in
-/// <c>cli/skills/</c>; the CLI runs via <c>dotnet Tools/XEngine.Ai.Host/bin/Debug/net10.0/xengine-cli.dll</c>
+/// <c>cli/skills/</c>; the CLI runs via <c>dotnet Tools/XEngine.Ai.Host/bin/Debug/net11.0/xengine-cli.dll</c>
 /// (the canonical Debug path — the dll may not exist yet on a fresh clone, the wiring still points there).</item>
 /// <item>Shipped install: a directory holding <c>harness/skills/</c> (release zips place it at the
 /// install root next to the editor, with the CLI under <c>tools/</c>).</item>
@@ -70,7 +70,7 @@ public static class EngineLocator
         {
             string devSkills = Path.Combine(candidateRoot, "cli", "skills");
             if (!Directory.Exists(devSkills)) return null;
-            string devDll = Path.Combine(candidateRoot, "Tools", "XEngine.Ai.Host", "bin", "Debug", "net10.0", "xengine-cli.dll");
+            string devDll = Path.Combine(candidateRoot, "Tools", "XEngine.Ai.Host", "bin", "Debug", "net11.0", "xengine-cli.dll");
             return new EngineLayout(candidateRoot, devSkills,
                 new CliInvocation("dotnet", [devDll]));
         }

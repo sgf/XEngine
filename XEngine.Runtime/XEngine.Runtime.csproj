@@ -1,7 +1,7 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
 	  <TargetType>library</TargetType>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -117,6 +117,12 @@
     <!-- (3) D3D12 backend (Windows only). Desktop-only; trim for Android in M1. -->
     <PackageReference Include="Vortice.Direct3D12" Version="3.6.2" Condition="'$(IsAndroidTarget)' != 'true' AND '$(IsHarmonyOSTarget)' != 'true' AND '$(IsIosTarget)' != 'true' AND '$(IsBrowserTarget)' != 'true' AND '$(RuntimeIdentifier)' != 'browser-wasm'" />
     <PackageReference Include="Vortice.DXGI" Version="3.6.2" Condition="'$(IsAndroidTarget)' != 'true' AND '$(IsHarmonyOSTarget)' != 'true' AND '$(IsIosTarget)' != 'true' AND '$(IsBrowserTarget)' != 'true' AND '$(RuntimeIdentifier)' != 'browser-wasm'" />
+    <!-- D3D11 backend uses Vortice.Win32 (LibraryImport + unsafe COM vtables, AOT-compatible, zero GC alloc)
+         and FXC (d3dcompiler_47.dll) for SM5.0 DXBC shader compilation. -->
+    <ProjectReference Include="E:\github.3d.src\Vortice.Win32\src\Vortice.Win32.Graphics.Direct3D11\Vortice.Win32.Graphics.Direct3D11.csproj"
+                      Condition="'$(IsAndroidTarget)' != 'true' AND '$(IsHarmonyOSTarget)' != 'true' AND '$(IsIosTarget)' != 'true' AND '$(IsBrowserTarget)' != 'true' AND '$(RuntimeIdentifier)' != 'browser-wasm'" />
+    <ProjectReference Include="E:\github.3d.src\Vortice.Win32\src\Vortice.Win32.Graphics.Direct3D.Fxc\Vortice.Win32.Graphics.Direct3D.Fxc.csproj"
+                      Condition="'$(IsAndroidTarget)' != 'true' AND '$(IsHarmonyOSTarget)' != 'true' AND '$(IsIosTarget)' != 'true' AND '$(IsBrowserTarget)' != 'true' AND '$(RuntimeIdentifier)' != 'browser-wasm'" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(IsAndroidTarget)' == 'true' OR '$(IsHarmonyOSTarget)' == 'true'">
@@ -124,10 +130,12 @@
     <Compile Remove="InputManagement\DefaultInputHandler.cs" />
     <Compile Remove="Graphics\Backends\OpenGL\**\*.cs" />
     <Compile Remove="Graphics\Backends\D3D12\**\*.cs" />
+    <Compile Remove="Graphics\Backends\D3D11\**\*.cs" />
     <Compile Remove="Graphics\Backends\WebGPU\**\*.cs" />
     <Compile Remove="Graphics\Backends\WebGL2\**\*.cs" />
     <Compile Remove="Graphics\Backends\Metal\**\*.cs" />
     <Compile Remove="Graphics\RHI\Shaders\DxcShaderCompiler.cs" />
+    <Compile Remove="Graphics\RHI\Shaders\FxcShaderCompiler.cs" />
     <Compile Remove="Graphics\RHI\Shaders\GlslShaderCompiler.cs" />
     <Compile Remove="Graphics\RHI\Shaders\RuntimeSlangReflection.cs" />
     <Compile Remove="Graphics\RHI\Shaders\RuntimeSlangShaderCompiler.cs" />
@@ -138,11 +146,13 @@
     <Compile Remove="InputManagement\DefaultInputHandler.cs" />
     <Compile Remove="Graphics\Backends\OpenGL\**\*.cs" />
     <Compile Remove="Graphics\Backends\D3D12\**\*.cs" />
+    <Compile Remove="Graphics\Backends\D3D11\**\*.cs" />
     <Compile Remove="Graphics\Backends\WebGPU\**\*.cs" />
     <Compile Remove="Graphics\Backends\WebGL2\**\*.cs" />
     <Compile Remove="Graphics\Backends\Vulkan\**\*.cs" />
     <Compile Remove="Platforms\HarmonyOS\**\*.cs" />
     <Compile Remove="Graphics\RHI\Shaders\DxcShaderCompiler.cs" />
+    <Compile Remove="Graphics\RHI\Shaders\FxcShaderCompiler.cs" />
     <Compile Remove="Graphics\RHI\Shaders\GlslShaderCompiler.cs" />
     <Compile Remove="Graphics\RHI\Shaders\RuntimeSlangReflection.cs" />
     <Compile Remove="Graphics\RHI\Shaders\RuntimeSlangShaderCompiler.cs" />
@@ -154,11 +164,13 @@
     <Compile Remove="Graphics\Backends\OpenGL\OpenGLGraphicsDevice*.cs" />
     <Compile Remove="Graphics\Backends\OpenGL\SilkWindowSurface.cs" />
     <Compile Remove="Graphics\Backends\D3D12\**\*.cs" />
+    <Compile Remove="Graphics\Backends\D3D11\**\*.cs" />
     <Compile Remove="Graphics\Backends\Metal\**\*.cs" />
     <Compile Remove="Graphics\Backends\Vulkan\**\*.cs" />
     <Compile Remove="Platforms\Android\**\*.cs" />
     <Compile Remove="Platforms\HarmonyOS\**\*.cs" />
     <Compile Remove="Graphics\RHI\Shaders\DxcShaderCompiler.cs" />
+    <Compile Remove="Graphics\RHI\Shaders\FxcShaderCompiler.cs" />
     <Compile Remove="Graphics\RHI\Shaders\RuntimeSlangReflection.cs" />
     <Compile Remove="Graphics\RHI\Shaders\RuntimeSlangShaderCompiler.cs" />
   </ItemGroup>

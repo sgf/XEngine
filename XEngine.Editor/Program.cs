@@ -518,7 +518,7 @@ public static class Program
     internal static IEnumerable<string> LocateHubCandidates()
     {
         string baseDir = AppContext.BaseDirectory;
-        // Editor payload layout: Build/Editor/<Config>[/net10.0] — walk a few levels for a
+        // Editor payload layout: Build/Editor/<Config>[/net11.0] — walk a few levels for a
         // sibling XHub install; also the per-user roots the hub installer uses (N9).
         string hubExe = OperatingSystem.IsWindows() ? "XHub.exe" : "XHub";
         yield return Path.Combine(baseDir, hubExe);
@@ -532,7 +532,7 @@ public static class Program
             // macOS distribution layout: XHub.app bundles the executable under Contents/MacOS.
             yield return Path.Combine(baseDir, "XHub.app", "Contents", "MacOS", "XHub");
             yield return Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "XHub",
-                "bin", "Release", "net10.0", "osx-arm64", "publish", "XHub.app", "Contents", "MacOS", "XHub"));
+                "bin", "Release", "net11.0", "osx-arm64", "publish", "XHub.app", "Contents", "MacOS", "XHub"));
             yield return Path.Combine("/Applications", "XHub.app", "Contents", "MacOS", "XHub");
         }
     }
@@ -797,6 +797,11 @@ public static class Program
     [SupportedOSPlatform("windows")]
     private static void EnsureWindowsCliConsole()
     {
+        // Set UTF-8 before the early return: Process.StandardOutput/StandardError fall back to
+        // Console.OutputEncoding when their encoding is unset, while dotnet/MSBuild emits UTF-8.
+        // Leaving the console at the system ANSI codepage (CP936) garbles Chinese build output.
+        Console.OutputEncoding = Encoding.UTF8;
+
         if (GetConsoleWindow() != IntPtr.Zero)
             return;
 
@@ -804,7 +809,6 @@ public static class Program
         if (!AttachConsole(attachParentProcess))
             AllocConsole();
 
-        Console.OutputEncoding = Encoding.UTF8;
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true });
         Console.SetError(new StreamWriter(Console.OpenStandardError()) { AutoFlush = true });
         Console.SetIn(new StreamReader(Console.OpenStandardInput()));

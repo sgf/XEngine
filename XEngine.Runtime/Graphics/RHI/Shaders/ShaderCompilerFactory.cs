@@ -30,6 +30,7 @@ public static class ShaderCompilerFactory
     public static bool RequiresHlsl(GraphicsBackend backend) =>
         backend is GraphicsBackend.Vulkan
             or GraphicsBackend.Direct3D12
+            or GraphicsBackend.Direct3D11
             or GraphicsBackend.WebGPU
             or GraphicsBackend.Metal
             or GraphicsBackend.WebGL2;
@@ -82,6 +83,7 @@ public static class ShaderCompilerFactory
 {
     private static readonly GlslShaderCompiler s_glsl = new();
     private static readonly DxcShaderCompiler s_dxc = new();
+    private static readonly FxcShaderCompiler s_fxc = new();
     private static readonly RuntimeSlangShaderCompiler s_slang = new();
     private static readonly IShaderCompiler s_selectedDxc = new SelectedShaderCompiler(s_dxc, ShaderCompilerKind.Dxc);
     private static readonly IShaderCompiler s_selectedSlang = new SelectedShaderCompiler(s_slang, ShaderCompilerKind.Slang);
@@ -109,6 +111,7 @@ public static class ShaderCompilerFactory
                 GetModernCompiler(GetConfiguredMode(), shaderName),
             // DXC cannot emit WGSL, MetalLib, or GLSL ES, so these backends ignore XENGINE_SHADER_COMPILER.
             GraphicsBackend.WebGPU or GraphicsBackend.Metal or GraphicsBackend.WebGL2 => s_selectedSlang,
+            GraphicsBackend.Direct3D11 => s_fxc,
             GraphicsBackend.OpenGL or GraphicsBackend.Null or GraphicsBackend.Auto => s_glsl,
             _ => throw new ArgumentOutOfRangeException(nameof(backend), backend, "Unknown graphics backend."),
         };
@@ -144,6 +147,9 @@ public static class ShaderCompilerFactory
 
         if (backend is GraphicsBackend.WebGPU or GraphicsBackend.Metal or GraphicsBackend.WebGL2)
             return ShaderCompilerKind.Slang;
+
+        if (backend == GraphicsBackend.Direct3D11)
+            return ShaderCompilerKind.Fxc;
 
         return backend is GraphicsBackend.OpenGL or GraphicsBackend.Null or GraphicsBackend.Auto
             ? ShaderCompilerKind.Glsl
@@ -181,6 +187,7 @@ public static class ShaderCompilerFactory
     public static bool RequiresHlsl(GraphicsBackend backend) =>
         backend is GraphicsBackend.Vulkan
             or GraphicsBackend.Direct3D12
+            or GraphicsBackend.Direct3D11
             or GraphicsBackend.WebGPU
             or GraphicsBackend.Metal
             or GraphicsBackend.WebGL2;

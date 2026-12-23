@@ -16,13 +16,14 @@ public static class Window
     static Window()
     {
         // Silk windowing platforms self-register via a module initializer when their assembly
-        // loads. Player builds trim Silk.NET.Windowing.Glfw out of the startup closure (nothing
-        // references it before Window.Create), so the initializer never runs and Window.Create
-        // throws PlatformNotSupportedException. Force the assembly to load here.
+        // loads. NativeAOT players with TrimMode=full / IlcDisableReflection trim
+        // Silk.NET.Windowing.Glfw out of the startup closure when it is only referenced by
+        // assembly name, so the initializer never runs and Window.Create throws
+        // PlatformNotSupportedException ("none registered"). A direct static reference keeps the
+        // assembly in the ILC closure and registers the GLFW platform explicitly.
         try
         {
-            _ = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyName(
-                new System.Reflection.AssemblyName("Silk.NET.Windowing.Glfw"));
+            Silk.NET.Windowing.Glfw.GlfwWindowing.Use();
         }
         catch (Exception) { /* non-GLFW platform build (mobile/browser) */ }
     }

@@ -498,7 +498,8 @@ public abstract class BuildPipeline
     protected static async Task<(int exitCode, string stdout, string stderr)> RunDotnetAsync(
         string arguments,
         BuildProgress? progress = null,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         var psi = new ProcessStartInfo
         {
@@ -506,9 +507,16 @@ public abstract class BuildPipeline
             Arguments = arguments,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            // dotnet/MSBuild emits UTF-8 diagnostics; do not decode with the system ANSI codepage.
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+
+        if (environment != null)
+            foreach (var kv in environment)
+                psi.Environment[kv.Key] = kv.Value;
 
         using var process = Process.Start(psi)
             ?? throw new InvalidOperationException("Failed to start dotnet process.");
@@ -551,6 +559,75 @@ public abstract class BuildPipeline
         }
 
         return (process.ExitCode, stdoutBuilder.ToString(), stderrBuilder.ToString());
+    }
+
+    /// <summary>
+    /// Captures the MSVC developer environment (PATH / INCLUDE / LIB) through vcvarsall.bat.
+    /// NativeAOT on .NET 11 defaults to vswhere plus a cached findvcvarsall.&lt;arch&gt;.txt probe;
+    /// injecting the environment directly and setting IlcUseEnvironmentalTools=true avoids that
+    /// probe and its stale/partial LIB cache (which can omit the Windows SDK um/ucrt lib paths).
+    /// </summary>
+    protected static IReadOnlyDictionary<string, string>? CaptureVsDeveloperEnvironment(string targetArchitecture)
+    {
+        try
+        {
+            string vswhere = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                "Microsoft Visual Studio", "Installer", "vswhere.exe");
+            if (!File.Exists(vswhere)) return null;
+
+            var probe = new ProcessStartInfo
+            {
+                FileName = vswhere,
+                Arguments = "-latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath",
+                RedirectStandardOutput = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using (var p = Process.Start(probe))
+            {
+                if (p == null) return null;
+                string vsPath = p.StandardOutput.ReadToEnd().Trim();
+                p.WaitForExit();
+                if (p.ExitCode != 0 || string.IsNullOrEmpty(vsPath)) return null;
+
+                string vcvarsall = Path.Combine(vsPath, "VC", "Auxiliary", "Build", "vcvarsall.bat");
+                if (!File.Exists(vcvarsall)) return null;
+
+                string vcEnv = targetArchitecture == "x86" ? "amd64_x86" : "amd64";
+                var cmd = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/d /c \"call \"\"{vcvarsall}\"\" {vcEnv} >nul 2>nul && set\"",
+                    RedirectStandardOutput = true,
+                    StandardOutputEncoding = System.Text.Encoding.UTF8,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                using var cp = Process.Start(cmd);
+                if (cp == null) return null;
+                string output = cp.StandardOutput.ReadToEnd();
+                cp.WaitForExit();
+                if (cp.ExitCode != 0) return null;
+
+                var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string line in output.Split('\n'))
+                {
+                    string trimmed = line.TrimEnd('\r');
+                    int eq = trimmed.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string key = trimmed[..eq];
+                    if (key.StartsWith('=')) continue;
+                    env[key] = trimmed[(eq + 1)..];
+                }
+                return env.Count > 0 ? env : null;
+            }
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>

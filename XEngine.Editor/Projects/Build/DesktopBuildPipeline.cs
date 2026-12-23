@@ -86,7 +86,15 @@ public class DesktopBuildPipeline : BuildPipeline
             // User game-side assemblies to ship (default + asmdef, in dependency order).
             var buildAssemblies = ScriptCompiler.GetBuildAssemblies(project, targetPlatform);
 
+            // Default output goes to a per-platform folder at the project root (build.win /
+            // build.linux / build.mac) so builds for different desktop targets never pile up in
+            // one shared "Builds" folder. An explicit output directory is always respected.
             string rawOutput = options.OutputDirectory;
+            bool explicitlySpecified = !string.IsNullOrWhiteSpace(context.OutputDirectoryOverride)
+                && string.Equals(context.OutputDirectoryOverride.Trim(), rawOutput, StringComparison.OrdinalIgnoreCase);
+            if (!explicitlySpecified && string.Equals(rawOutput, "Builds", StringComparison.OrdinalIgnoreCase))
+                rawOutput = "build." + DesktopPlatformShortName(desktopProfile.Platform);
+
             outputDirectory = Path.IsPathRooted(rawOutput)
                 ? rawOutput
                 : Path.Combine(project.RootPath, rawOutput);
@@ -157,12 +165,32 @@ public class DesktopBuildPipeline : BuildPipeline
             if (reimported > 0)
                 progress?.Log($"Reimported {reimported} assets with missing caches.");
 
-            // 3. Clean and generate player source
+            // 3. Clean generated source/resources and prepare the persisted bud.<platform> project directory.
+            // The .csproj itself survives cleanup so developer edits are preserved across builds.
             progress?.Log("Generating player...", 0.3f);
-            string buildTempDir = project.BuildTempPath;
-            if (Directory.Exists(buildTempDir))
-                try { Directory.Delete(buildTempDir, true); } catch { }
-            Directory.CreateDirectory(buildTempDir);
+            string budFolderName = "bud." + DesktopPlatformShortName(desktopProfile.Platform);
+            string budDir = Path.Combine(project.RootPath, budFolderName);
+            string csprojFileName = $"{budFolderName}.csproj";
+            string csprojPath = Path.Combine(budDir, csprojFileName);
+            if (Directory.Exists(budDir))
+            {
+                foreach (string entry in Directory.EnumerateFileSystemEntries(budDir))
+                {
+                    if (string.Equals(Path.GetFileName(entry), csprojFileName, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    try
+                    {
+                        if (Directory.Exists(entry)) Directory.Delete(entry, true);
+                        else File.Delete(entry);
+                    }
+                    catch { }
+                }
+            }
+            else
+            {
+                Directory.CreateDirectory(budDir);
+            }
+            string buildTempDir = budDir;
 
             if (!ShaderImporter.CompileBuiltInOfflineArtifacts(project))
                 throw new InvalidOperationException("Failed to compile built-in offline shader artifacts.");
@@ -244,25 +272,58 @@ public class DesktopBuildPipeline : BuildPipeline
 
             GeneratePlayerSource(project, settings, desktopProfile, defaultScene, buildTempDir,
                 buildAssemblies.Select(b => b.Name).ToList(), options.PackagingMode);
-            GeneratePlayerCsproj(project, settings, desktopProfile, buildTempDir, embeddedAssetPaths, context);
-            progress?.Log("Generated player source and project.");
+
+            // Persist the player project as bud.<platform>/bud.<platform>.csproj (no arch suffix).
+            // Generate it only on first use; afterwards the developer owns the file and may edit
+            // build/AOT properties directly. Delete the file to regenerate from the current profile.
+            if (!File.Exists(csprojPath))
+            {
+                GeneratePlayerCsproj(project, settings, desktopProfile, buildTempDir, csprojPath, embeddedAssetPaths, context);
+                progress?.Log($"Generated player project: {csprojPath}");
+            }
+            else
+            {
+                progress?.Log($"Using player project: {csprojPath}");
+            }
+            project.SyncSolution([csprojPath], "/Build/");
 
             // 4. Compile
 
             progress?.Log("Compiling player...", 0.7f);
-
-            string csprojPath = Path.Combine(buildTempDir, $"{project.Name}.Player.csproj");
 
             var args = new StringBuilder();
             args.Append($"publish \"{csprojPath}\"");
             args.Append($" -c {options.Config.ToString()}");
             args.Append($" -r {desktopProfile.RuntimeIdentifier}");
             args.Append($" -o \"{outputDirectory}\"");
-            args.Append($" --self-contained {desktopProfile.SelfContained.ToString().ToLowerInvariant()}");
+            // NativeAOT always implies a self-contained publish; SelfContained alone only bundles
+            // the CoreCLR runtime without compiling IL to native code.
+            bool selfContained = desktopProfile.SelfContained || desktopProfile.NativeAot;
+            args.Append($" --self-contained {selfContained.ToString().ToLowerInvariant()}");
+            if (desktopProfile.NativeAot)
+                args.Append(" -p:PublishAot=true");
+
+            IReadOnlyDictionary<string, string>? aotEnvironment = null;
+            if (desktopProfile.Platform == BuildTarget.Windows && desktopProfile.NativeAot)
+            {
+                string arch = desktopProfile.WindowsArch == DesktopBuildProfile.WindowsArchitecture.X86 ? "x86" : "x64";
+                aotEnvironment = CaptureVsDeveloperEnvironment(arch);
+
+                // Drop ILCompiler 11's cached vcvarsall probe so a stale/partial LIB cannot leak in.
+                string objRoot = Path.Combine(buildTempDir, "obj");
+                if (Directory.Exists(objRoot))
+                {
+                    foreach (string cache in Directory.EnumerateFiles(objRoot, "findvcvarsall.*.txt", SearchOption.AllDirectories))
+                    {
+                        try { File.Delete(cache); } catch { }
+                    }
+                }
+            }
 
             var (exitCode, stdout, stderr) = await RunDotnetAsync(args.ToString(),
                 progress,
-                cancellation).ConfigureAwait(false);
+                cancellation,
+                aotEnvironment).ConfigureAwait(false);
 
             progress?.Log(stdout);
             if (!string.IsNullOrEmpty(stderr))
@@ -310,7 +371,10 @@ public class DesktopBuildPipeline : BuildPipeline
             CopyPlugins(project, outputDirectory, targetPlatform, progress);
 
             // 4d. Organize assemblies - move dependency DLLs to runtimes/ subfolder
-            OrganizePublishOutput(outputDirectory, project.Name, userAssemblyFiles);
+            // Only framework-dependent builds use the runtimes/ layout; self-contained and
+            // NativeAOT builds require runtime/framework files beside the apphost.
+            if (!selfContained)
+                OrganizePublishOutput(outputDirectory, project.Name, userAssemblyFiles);
 
             // 5. Package assets AFTER publish (publish may clean the output dir)
             // For embedded mode, assets were already baked into the assembly at compile time
@@ -394,9 +458,10 @@ public class DesktopBuildPipeline : BuildPipeline
                 BundleMacApp(outputDirectory, project.Name, general.ProductName, general.CompanyName, general.Version);
             }
 
-            // 8. Clean temp
-            if (Directory.Exists(buildTempDir))
-                try { Directory.Delete(buildTempDir, true); } catch { }
+            // 8. Keep the persisted bud.<platform> project directory for inspection/editing.
+            // Only clean the legacy Temp/PlayerBuild scratch folder if present.
+            if (Directory.Exists(project.BuildTempPath))
+                try { Directory.Delete(project.BuildTempPath, true); } catch { }
 
             // Done
             progress?.Log("Build complete!", 1.0f);
@@ -804,10 +869,10 @@ public class DesktopBuildPipeline : BuildPipeline
             """);
     }
 
-    private void GeneratePlayerCsproj(Project project, BuildSettings settings, DesktopBuildProfile desktopProfile, string outputDir, List<string>? embeddedAssetPaths = null, BuildInvocationContext? context = null)
+    private void GeneratePlayerCsproj(Project project, BuildSettings settings, DesktopBuildProfile desktopProfile,
+        string outputDir, string csprojPath, List<string>? embeddedAssetPaths = null, BuildInvocationContext? context = null)
     {
-        // Relative references below are computed against outputDir; normalize the macOS /var
-        // symlink prefix first so csc's lexical "../" resolution matches the real location.
+        // csprojPath and all generated source/resource files live together in bud.<platform>/.
         outputDir = ScriptCompiler.NormalizeMacSymlinkPrefix(outputDir);
         string engineDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!;
         string runtimeDll = Path.Combine(engineDir, "XEngine.Runtime.dll");
@@ -818,29 +883,88 @@ public class DesktopBuildPipeline : BuildPipeline
         sb.AppendLine("<Project Sdk=\"Microsoft.NET.Sdk\">");
         sb.AppendLine("  <PropertyGroup>");
         sb.AppendLine("    <OutputType>Exe</OutputType>");
-        sb.AppendLine("    <TargetFramework>net10.0</TargetFramework>");
+        string playerTfm = desktopProfile.Platform == BuildTarget.Windows && desktopProfile.NativeAot
+            ? "net11.0-windows" : "net11.0";
+        sb.AppendLine($"    <TargetFramework>{playerTfm}</TargetFramework>");
         sb.AppendLine("    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>");
         sb.AppendLine("    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>");
         sb.AppendLine("    <Nullable>enable</Nullable>");
         sb.AppendLine($"    <AssemblyName>{project.Name}</AssemblyName>");
         sb.AppendLine($"    <DefineConstants>XENGINE;{versionDefine};{platformDefines}</DefineConstants>"); // NO XENGINE_EDITOR
         sb.AppendLine($"    <RuntimeIdentifier>{desktopProfile.RuntimeIdentifier}</RuntimeIdentifier>");
-        sb.AppendLine("    <ApplicationIcon>xengine.ico</ApplicationIcon>");
+        string iconRel = "xengine.ico";
+        sb.AppendLine($"    <ApplicationIcon>{iconRel}</ApplicationIcon>");
 
         sb.AppendLine("    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>");
 
-        if (desktopProfile.SelfContained)
+        if (desktopProfile.SelfContained || desktopProfile.NativeAot)
         {
             sb.AppendLine("    <SelfContained>true</SelfContained>");
-
+        }
+        if (desktopProfile.NativeAot)
+        {
+            sb.AppendLine("    <PublishAot>true</PublishAot>");
         }
         sb.AppendLine("  </PropertyGroup>");
+
+        // Windows Release + NativeAOT: size-first full-trim profile.
+        // Only emitted when the AOT toggle is enabled; the XML Condition restricts it to Release.
+        if (desktopProfile.Platform == BuildTarget.Windows && desktopProfile.NativeAot)
+        {
+            sb.AppendLine("""
+              <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
+                <SupportedOSPlatformVersion>5.1</SupportedOSPlatformVersion>
+                <SupportWinXP>true</SupportWinXP>
+                <IlcGenerateMstatFile>true</IlcGenerateMstatFile>
+                <IlcGenerateDgmlFile>true</IlcGenerateDgmlFile>
+                <SatelliteResourceLanguages>zh-CN;en-US;</SatelliteResourceLanguages>
+                <PublishAot>true</PublishAot>
+                <OptimizationPreference>Size</OptimizationPreference>
+                <!--<TrimWarningLevel>4</TrimWarningLevel>-->
+                <!-- 核心瘦身与功能裁剪 -->
+                <!-- 1. 禁用反射元数据 -->
+                <IlcDisableReflection>true</IlcDisableReflection>
+                <!-- 2. 禁用所有全球化数据 -->
+                <InvariantGlobalization>true</InvariantGlobalization>
+                <!-- 3. 禁用异常堆栈追踪字符串 -->
+                <StackTraceSupport>false</StackTraceSupport>
+                <!--<StackTraceSupport>true</StackTraceSupport>-->
+                <!-- 4. 优化方向：体积 -->
+                <OptimizationPreference>Size</OptimizationPreference>
+                <!-- 5. 告诉 AOT 编译器：如果我没用到某个类型，请彻底删掉它 -->
+                <TrimMode>full</TrimMode>
+                <!-- 6. 移除事件日志支持 -->
+                <EventSourceSupport>false</EventSourceSupport>
+                <DebuggerSupport>false</DebuggerSupport>
+                <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+                <MetricsSupport>false</MetricsSupport>
+                <UseSystemResourceKeys>true</UseSystemResourceKeys>
+                <!-- 网络 / XML / 编码边角裁剪 -->
+                <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+                <Http3Support>false</Http3Support>
+                <XmlResolverIsNetworkingEnabledByDefault>false</XmlResolverIsNetworkingEnabledByDefault>
+                <EnableUnsafeUTF7Encoding>false</EnableUnsafeUTF7Encoding>
+                <!-- 视渲染压测决定是否保留 -->
+                <UseSizeOptimizedLinq>true</UseSizeOptimizedLinq>
+                <PublishLzmaCompressed>true</PublishLzmaCompressed>
+                <!--<PublishLzmaCompressed>false</PublishLzmaCompressed>-->
+                <!-- 启用 COM 支持（WebBrowser 需要） -->
+                <!--<IlcArg>enable-comhosting</IlcArg>-->
+                <!-- 诊断与告警 -->
+                <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings>
+                <NoWarn>$(NoWarn);IL3000</NoWarn>
+                <_SuppressWinFormsTrimError>true</_SuppressWinFormsTrimError>
+              </PropertyGroup>
+              """);
+        }
 
         // PublishTrimmed should still be regarded as experimental.
         // Using Partial as TrimMode should keep the engine from trimming the wrong assemblies,
         // But at this time it's unknown if it breaks anything with different build configurations
         // Forcing TrimmerRootAssembly to XEngine.Runtime prevents unexpected trimming from core assembly as well.
-        if (desktopProfile.PublishTrimmed)
+        // NativeAOT performs its own whole-program trimming via ILC; ILLink's PublishTrimmed
+        // is the separate pipeline for CoreCLR framework-dependent publish.
+        if (desktopProfile.PublishTrimmed && !desktopProfile.NativeAot)
         {
             sb.AppendLine("  <PropertyGroup>");
             sb.AppendLine("    <PublishTrimmed>true</PublishTrimmed>");
@@ -848,6 +972,35 @@ public class DesktopBuildPipeline : BuildPipeline
             sb.AppendLine("  </PropertyGroup>");
             sb.AppendLine("  <ItemGroup>");
             sb.AppendLine("     <TrimmerRootAssembly Include=\"XEngine.Runtime\" />");
+            sb.AppendLine("  </ItemGroup>");
+        }
+
+        if (desktopProfile.Platform == BuildTarget.Windows && desktopProfile.NativeAot)
+        {
+            string? depsProps = null;
+            for (string? dir = engineDir; dir != null; dir = Path.GetDirectoryName(dir))
+            {
+                string candidate = Path.Combine(dir, "NativeAotDependencies.props");
+                if (File.Exists(candidate)) { depsProps = candidate; break; }
+            }
+            if (depsProps == null)
+                throw new FileNotFoundException("Windows NativeAOT dependency version file is missing.", "NativeAotDependencies.props");
+
+            string vcArch = desktopProfile.WindowsArch == DesktopBuildProfile.WindowsArchitecture.X86 ? "x86" : "x64";
+            if (CaptureVsDeveloperEnvironment(vcArch) != null)
+            {
+                sb.AppendLine("  <!-- Use the MSVC environment injected by DesktopBuildPipeline; bypasses ILCompiler 11's vswhere/cache probe -->");
+                sb.AppendLine("  <PropertyGroup>");
+                sb.AppendLine("    <IlcUseEnvironmentalTools>true</IlcUseEnvironmentalTools>");
+                sb.AppendLine("  </PropertyGroup>");
+            }
+
+            sb.AppendLine($"  <!-- Edit versions in {depsProps} -->");
+            sb.AppendLine($"  <Import Project=\"{depsProps}\" />");
+            sb.AppendLine("  <!-- Windows NativeAOT: link against system CRT (VC-LTL) and thunk legacy WinAPI (YY-Thunks) -->");
+            sb.AppendLine("  <ItemGroup>");
+            sb.AppendLine("    <PackageReference Include=\"VC-LTL\" Version=\"$(VCLTLVersion)\" />");
+            sb.AppendLine("    <PackageReference Include=\"YY-Thunks\" Version=\"$(YYThunksVersion)\" />");
             sb.AppendLine("  </ItemGroup>");
         }
 
@@ -877,13 +1030,13 @@ public class DesktopBuildPipeline : BuildPipeline
         ListDependencies(sb);
 
         // User NuGet packages, project references, etc. are pulled from the project's
-        // Directory.Build.props. This player csproj lives under Temp/ inside the project root, so
-        // MSBuild auto-imports that file; packages in its default (non editor scoped) group are
+        // Directory.Build.props. bud.<platform>/ sits under the project root, so MSBuild
+        // auto-imports that file; packages in its default (non editor scoped) group are
         // restored and bundled by publish, matching the pre-compiled user assemblies.
 
         // Compile items just the generated Program.cs (user scripts are a separate pre-compiled DLL)
         sb.AppendLine("  <ItemGroup>");
-        sb.AppendLine($"    <Compile Include=\"Program.cs\" />");
+        sb.AppendLine("    <Compile Include=\"Program.cs\" />");
         sb.AppendLine("    <EmbeddedResource Include=\"xengine-icon.rgba\"><LogicalName>xengine-icon.rgba</LogicalName></EmbeddedResource>");
         sb.AppendLine("  </ItemGroup>");
 
@@ -906,7 +1059,7 @@ public class DesktopBuildPipeline : BuildPipeline
 
         sb.AppendLine("</Project>");
 
-        File.WriteAllText(Path.Combine(outputDir, $"{project.Name}.Player.csproj"), sb.ToString());
+        File.WriteAllText(csprojPath, sb.ToString());
     }
 
     /// <summary>
@@ -1021,6 +1174,15 @@ public class DesktopBuildPipeline : BuildPipeline
             return true; // will be created
         return !Directory.EnumerateFileSystemEntries(resolvedOutput).Any();
     }
+
+    /// <summary>Short lowercase desktop platform name used for bud.* and build.* folders.</summary>
+    private static string DesktopPlatformShortName(BuildTarget platform) => platform switch
+    {
+        BuildTarget.Windows => "win",
+        BuildTarget.Linux => "linux",
+        BuildTarget.MacOS => "mac",
+        _ => platform.ToString().ToLowerInvariant(),
+    };
 
     /// <summary>
     /// Copies project plugins into the player output: managed plugins go to <c>runtimes/</c> (probed

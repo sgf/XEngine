@@ -10,6 +10,7 @@ using XEngine.Runtime.Backends.Metal;
 using XEngine.Runtime.Backends.WebGL2;
 using XEngine.Runtime.Backends.WebGPU;
 #elif !XENGINE_MOBILE
+using XEngine.Runtime.Backends.D3D11;
 using XEngine.Runtime.Backends.D3D12;
 using XEngine.Runtime.Backends.OpenGL;
 using XEngine.Runtime.Backends.WebGPU;
@@ -76,20 +77,20 @@ public static class GraphicsDeviceFactory
 #if XENGINE_IOS
             GraphicsBackend.Metal => new MetalGraphicsDevice(options),
             GraphicsBackend.Vulkan or GraphicsBackend.WebGPU or GraphicsBackend.WebGL2 or GraphicsBackend.OpenGL
-                or GraphicsBackend.Direct3D12 =>
+                or GraphicsBackend.Direct3D12 or GraphicsBackend.Direct3D11 =>
                 throw new PlatformNotSupportedException(
                     $"Graphics backend {backend} is not supported on iOS. Use Metal."),
 #elif XENGINE_WEB
             GraphicsBackend.WebGL2 => new WebGL2GraphicsDevice(options),
             GraphicsBackend.WebGPU => new WebGPUGraphicsDevice(options),
             GraphicsBackend.Vulkan or GraphicsBackend.Metal or GraphicsBackend.OpenGL
-                or GraphicsBackend.Direct3D12 =>
+                or GraphicsBackend.Direct3D12 or GraphicsBackend.Direct3D11 =>
                 throw new PlatformNotSupportedException(
                     $"Graphics backend {backend} is not supported on the web player. Use WebGPU or WebGL2."),
 #elif XENGINE_MOBILE
             GraphicsBackend.Vulkan => new VulkanGraphicsDevice(options),
             GraphicsBackend.Metal or GraphicsBackend.WebGPU or GraphicsBackend.WebGL2 or GraphicsBackend.OpenGL
-                or GraphicsBackend.Direct3D12 =>
+                or GraphicsBackend.Direct3D12 or GraphicsBackend.Direct3D11 =>
                 throw new PlatformNotSupportedException(
                     $"Graphics backend {backend} is not supported on this mobile target."),
 #else
@@ -99,6 +100,7 @@ public static class GraphicsDeviceFactory
             GraphicsBackend.WebGL2 => new WebGL2GraphicsDevice(options),
             GraphicsBackend.OpenGL => new OpenGLGraphicsDevice(options),
             GraphicsBackend.Direct3D12 => new D3D12GraphicsDevice(options),
+            GraphicsBackend.Direct3D11 => new D3D11GraphicsDevice(options),
 #endif
             _ => throw new ArgumentOutOfRangeException(nameof(backend), backend, "Unknown graphics backend."),
         };

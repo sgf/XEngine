@@ -7,7 +7,7 @@
   -->
 
   <PropertyGroup>
-    <_XEngineWickedWeaverDir>$(MSBuildThisFileDirectory)..\tools\net8.0\any\</_XEngineWickedWeaverDir>
+    <_XEngineWickedWeaverDir>$(MSBuildThisFileDirectory)..\tools\net11.0\any\</_XEngineWickedWeaverDir>
     <_XEngineWickedWeaverExe>$(_XEngineWickedWeaverDir)XEngine.Wicked.Weaver.dll</_XEngineWickedWeaverExe>
     <XEngineWickedWeave Condition="'$(XEngineWickedWeave)' == ''">true</XEngineWickedWeave>
   </PropertyGroup>

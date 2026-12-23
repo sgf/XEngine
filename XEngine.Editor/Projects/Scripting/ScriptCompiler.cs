@@ -69,9 +69,8 @@ public static class ScriptCompiler
         foreach (var unit in generatedUnits)
             GenerateCsproj(project, unit, units);
 
-        // Give IDEs a single solution to open for all generated script assemblies. Only written when
-        // absent: the file is a user-editable entry point (they may add their own projects to it).
-        GenerateSolutionIfMissing(project, generatedUnits);
+        // Ensure the same-named solution exists and incrementally add all generated script projects.
+        project.SyncSolution(generatedUnits.Select(u => u.CsprojPath));
 
         var compileUnits = units.Where(u => u.Scripts.Count > 0).ToList();
         if (compileUnits.Count == 0)
@@ -609,34 +608,6 @@ public static class ScriptCompiler
     // ================================================================
 
     /// <summary>
-    /// Writes a .slnx listing the generated csproj files, so an IDE has a single solution to open.
-    /// Only created when absent: the file is a user-editable entry point (they may add their own
-    /// projects to it). Ported from upstream (e505a1d5).
-    /// </summary>
-    private static void GenerateSolutionIfMissing(Project project, List<CompilationUnit> generatedUnits)
-    {
-        if (generatedUnits.Count == 0) return;
-        string solutionPath = Path.Combine(project.RootPath, $"{project.Name}.slnx");
-        if (File.Exists(solutionPath)) return;
-
-        var sb = new StringBuilder();
-        sb.AppendLine("<Solution>");
-        foreach (var unit in generatedUnits.OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase))
-            sb.AppendLine($"  <Project Path=\"{Xml(GetProjectRelativePath(project, unit.CsprojPath))}\" />");
-        sb.AppendLine("</Solution>");
-
-        try
-        {
-            File.WriteAllText(solutionPath, sb.ToString());
-        }
-        catch (Exception ex)
-        {
-            // A missing solution file never blocks compilation.
-            Runtime.Debug.LogWarning($"[ScriptCompiler] Failed to write solution file: {ex.Message}");
-        }
-    }
-
-    /// <summary>
     /// macOS resolves /var (and /tmp) to /private/var; paths that cross that symlink make
     /// Path.GetRelativePath's purely lexical "../" chains off by one segment for csc, which
     /// fails CS2001. Normalize the prefix so the relative-math base matches the real location.
@@ -683,7 +654,7 @@ public static class ScriptCompiler
         var sb = new StringBuilder();
         sb.AppendLine("<Project Sdk=\"Microsoft.NET.Sdk\">");
         sb.AppendLine("  <PropertyGroup>");
-        sb.AppendLine("    <TargetFramework>net10.0</TargetFramework>");
+        sb.AppendLine("    <TargetFramework>net11.0</TargetFramework>");
         sb.AppendLine("    <LangVersion>14.0</LangVersion>");
         // EnableDefaultItems=false stops MSBuild from auto-globbing DLLs sitting next to the
         // project; every reference is added explicitly below.
@@ -946,6 +917,10 @@ public static class ScriptCompiler
             Arguments = args,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            // dotnet/MSBuild emits UTF-8 diagnostics on Windows; never fall back to the
+            // system ANSI codepage (CP936) or Chinese error messages become mojibake.
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8,
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = workingDir,

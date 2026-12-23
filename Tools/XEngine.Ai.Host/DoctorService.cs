@@ -46,7 +46,7 @@ internal sealed class DoctorService
     private DoctorCheck CheckDotNetRuntime()
     {
         Version version = Environment.Version;
-        // The Host targets net10.0; warn if somehow running under an older runtime.
+        // The Host targets net11.0; warn if somehow running under an older runtime.
         if (version.Major < 10)
         {
             return new DoctorCheck(

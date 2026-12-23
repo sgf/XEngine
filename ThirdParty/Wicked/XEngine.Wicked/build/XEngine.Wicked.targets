@@ -9,7 +9,7 @@
 
   <PropertyGroup>
     <!-- Resolve the weaver executable from the package tools folder -->
-    <_XEngineWickedWeaverDir>$(MSBuildThisFileDirectory)..\tools\net8.0\any\</_XEngineWickedWeaverDir>
+    <_XEngineWickedWeaverDir>$(MSBuildThisFileDirectory)..\tools\net11.0\any\</_XEngineWickedWeaverDir>
     <_XEngineWickedWeaverExe>$(_XEngineWickedWeaverDir)XEngine.Wicked.Weaver.dll</_XEngineWickedWeaverExe>
     <!-- Allow projects to opt out of weaving -->
     <XEngineWickedWeave Condition="'$(XEngineWickedWeave)' == ''">true</XEngineWickedWeave>

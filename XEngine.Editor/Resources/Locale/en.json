@@ -1036,6 +1036,7 @@
   "build.ios.signing_preflight": "Signing Preflight",
   "build.ios.toolchain": "Toolchain (Xcode)",
   "build.publish_trimmed": "Publish Trimmed",
+  "build.aot": "AOT Compile (NativeAOT)",
   "build.self_contained": "Self-Contained",
   "build.width": "Width",
   "build.window": "Window"
